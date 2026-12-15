@@ -570,7 +570,10 @@ def patch_mp_ddp():
             device_ids = list(range(local_rank, n_gpu, local_world_size))
             max_memory = _get_max_memory(device_ids)
             max_memory = _sync_max_memory(max_memory)
-            max_memory = get_balanced_memory(model, max_memory, low_zero=False, **kwargs)
+            # Transformers passes no_placement_params only to infer_auto_device_map.
+            memory_kwargs = kwargs.copy()
+            memory_kwargs.pop('no_placement_params', None)
+            max_memory = get_balanced_memory(model, max_memory, low_zero=False, **memory_kwargs)
             max_memory = {k: v for k, v in max_memory.items() if v > 0}
             return infer_auto_device_map(model, max_memory, verbose=verbose, **kwargs)
 

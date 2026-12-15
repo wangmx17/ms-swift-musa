@@ -8,6 +8,33 @@ from swift.model import patcher
 GIB = 1024**3
 
 
+@unittest.skipUnless(patcher.transformers_5, 'Transformers 5 device mapping')
+class TestMpDdpDeviceMap(unittest.TestCase):
+
+    def test_no_placement_params_only_reaches_device_map(self):
+        from transformers.integrations import accelerate as tf_accelerate
+
+        model = torch.nn.Linear(2, 2)
+        memory = {0: GIB}
+        with patch.object(patcher, '_mp_ddp_patched', False), \
+                patch.object(patcher, 'is_mp_ddp', return_value=True), \
+                patch.object(patcher, 'get_device_count', return_value=4), \
+                patch.object(patcher, 'get_dist_setting', return_value=(0, 0, 2, 2)), \
+                patch.object(patcher, '_get_max_memory', return_value=memory), \
+                patch.object(patcher, '_sync_max_memory', return_value=memory), \
+                patch.object(patcher.DDP, '__init__'), \
+                patch.object(patcher.trainer.Accelerator, '__init__'), \
+                patch.object(patcher.trainer.Accelerator, 'verify_device_map'), \
+                patch.object(tf_accelerate, 'get_balanced_memory', autospec=True, return_value=memory) as balance, \
+                patch.object(tf_accelerate, 'infer_auto_device_map') as infer:
+            patcher.patch_mp_ddp()
+            for kwargs in ({}, {'no_placement_params': None}, {'no_placement_params': {'weight'}}):
+                with self.subTest(kwargs=kwargs):
+                    tf_accelerate.infer_auto_device_map(model, no_split_module_classes={'Linear'}, **kwargs)
+                    balance.assert_called_with(model, memory, low_zero=False, no_split_module_classes={'Linear'})
+                    infer.assert_called_with(model, memory, verbose=False, no_split_module_classes={'Linear'}, **kwargs)
+
+
 class TestMpDdpMaxMemory(unittest.TestCase):
     """`_get_max_memory` must query the active accelerator, not a pinned CUDA namespace."""
 
