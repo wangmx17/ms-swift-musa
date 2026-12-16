@@ -1,6 +1,7 @@
 # Copyright (c) ModelScope Contributors. All rights reserved.
 # Part of the implementation is borrowed from dvlab-research/LongLoRA.
 
+import inspect
 import math
 import torch
 import torch.nn.functional as F
@@ -387,6 +388,68 @@ def sdpa_forward(
     return attn_output, None, past_key_value
 
 
+def _longlora_fa2_v5(self,
+                     hidden_states,
+                     position_embeddings=None,
+                     attention_mask=None,
+                     past_key_values=None,
+                     **kwargs):
+    # Keep inference on Transformers' ungrouped attention and its cache API.
+    if not self.training:
+        return self._longlora_original_forward(
+            hidden_states,
+            position_embeddings=position_embeddings,
+            attention_mask=attention_mask,
+            past_key_values=past_key_values,
+            **kwargs)
+    from transformers.integrations.flash_attention import flash_attention_forward
+    if past_key_values is not None:
+        raise ValueError('LongLoRA training requires use_cache=False')
+    b, length, _ = hidden_states.shape
+    size = int(length * self.config.group_size_ratio)
+    if size <= 0 or length % size or size % 2:
+        raise ValueError('LongLoRA requires even equal-size groups')
+    if attention_mask is not None and attention_mask.shape != (b, length):
+        raise ValueError('Expected a two-dimensional token mask')
+    shape = (b, length, -1, self.head_dim)
+    q, k, v = [proj(hidden_states).view(shape).transpose(1, 2) for proj in (self.q_proj, self.k_proj, self.v_proj)]
+    q, k = apply_rotary_pos_emb(q, k, *position_embeddings)
+    if any(x.shape[1] % 2 for x in (q, k, v)):
+        raise ValueError('Expected even Q and KV head counts')
+    # Shift the second half of Q heads AND matching GQA KV heads. Shift the
+    # mask with them. Remove all-padding groups before calling varlen FA.
+
+    def group(x):
+        x = x.transpose(1, 2)
+        left, right = x.chunk(2, dim=2)
+        return torch.cat([left, right.roll(-(size // 2), 1)], dim=0).reshape(-1, size, left.shape[2], x.shape[3])
+
+    q, k, v = [group(x) for x in (q, k, v)]
+    mask = active = None
+    total = q.shape[0]
+    if attention_mask is not None:
+        mask = torch.cat([attention_mask, attention_mask.roll(-(size // 2), 1)]).reshape(-1, size)
+        active = mask.bool().any(-1).nonzero().flatten()
+        if active.numel() == 0:
+            return self.o_proj(q.reshape(b, length, -1) * 0), None
+        q, k, v, mask = [x.index_select(0, active) for x in (q, k, v, mask)]
+    # Original sequence offsets no longer describe the grouped sequences.
+    out, _ = flash_attention_forward(
+        self,
+        q.transpose(1, 2),
+        k.transpose(1, 2),
+        v.transpose(1, 2),
+        mask,
+        dropout=self.attention_dropout,
+        scaling=self.scaling,
+        is_causal=True)
+    if active is not None:
+        out = out.new_zeros((total, *out.shape[1:])).index_copy(0, active, out)
+    left, right = out.reshape(2 * b, length, -1).chunk(2, dim=0)
+    out = torch.cat([left, right.roll(size // 2, 1)], dim=-1)
+    return self.o_proj(out), None
+
+
 def replace_llama_attn(model: nn.Module):
     layers = None
     for module in model.modules():
@@ -401,7 +464,14 @@ def replace_llama_attn(model: nn.Module):
                 logger.warn(
                     'Flash attention is only supported on A100 or H100 GPU during training due to head dim > 64 backward.'  # noqa
                     'ref: https://github.com/HazyResearch/flash-attention/issues/190#issuecomment-1523359593')
-            m.self_attn.forward = MethodType(fa2_forward, m.self_attn)
+            if hasattr(m.self_attn, '_longlora_original_forward'):
+                continue
+            params = inspect.signature(m.self_attn.forward).parameters
+            if not hasattr(m.self_attn, 'num_heads') and 'past_key_values' in params:
+                m.self_attn._longlora_original_forward = m.self_attn.forward
+                m.self_attn.forward = MethodType(_longlora_fa2_v5, m.self_attn)
+            else:
+                m.self_attn.forward = MethodType(fa2_forward, m.self_attn)
         elif model.config._attn_implementation == 'eager':
             m.self_attn.forward = MethodType(eager_forward, m.self_attn)
         elif model.config._attn_implementation == 'sdpa':
