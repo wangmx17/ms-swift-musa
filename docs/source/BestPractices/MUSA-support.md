@@ -1,5 +1,7 @@
 # 摩尔线程 MUSA 支持
 
+[MUSA 非量化训练示例清单](https://github.com/wangmx17/ms-swift-musa/blob/main/MUSA_TRAINING_CASES.md)按微调方法和分布式方案列出模型、卡数、启动脚本及实测限制。
+
 ms-swift 通过 [torch_musa](https://github.com/MooreThreads/torch_musa) 与 [torchada](https://github.com/MooreThreads/torchada) 支持摩尔线程（Moore Threads）GPU。torchada 会把 `torch.cuda.*` 接口重定向到 `torch.musa`，swift 在检测到 torch_musa 与 torchada 均已安装时会自动导入它，因此绝大多数训练/推理脚本无需修改即可在 MUSA 上运行。
 
 本文以 **Qwen3.5-4B** 为例，演示在 MTT S5000 上使用 ms-swift 进行 LoRA 与全参数微调、推理和 LoRA 合并。
