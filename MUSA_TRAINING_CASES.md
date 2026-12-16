@@ -72,7 +72,7 @@ MUSA_VISIBLE_DEVICES=0 bash examples/train/tuners/neftune/train_musa.sh
 | 训练方案 | 使用边界 |
 |---|---|
 | [ReFT](examples/train/tuners/reft/train.sh) | Qwen2.5-7B-Instruct 单卡，依赖架构名和旋转矩阵修复。候选修复在 Transformers 5.12.1 上完成 63/63，见 [#54](https://github.com/wangmx17/ms-swift-musa/pull/54)。原版不通过。 |
-| [Qwen3.5-35B-A3B 图文 LoRA](examples/models/qwen3_5/transformers.sh) | Transformers 四卡 ZeRO-3，`grouped_mm` 路径使用修复后的 `histc` 完成 124/124。使用前需确认安装的 torch_musa 已包含修复；与 Megatron EP4 不同。 |
+| Qwen3.5-35B-A3B 图文 LoRA | Transformers 四卡 ZeRO-3，手写公式识别（LaTeX OCR）。[MUSA 入口（#62）](https://github.com/wangmx17/ms-swift-musa/blob/a4ed0101e768eb46976a0c14cf96148c9a5eb9f7/examples/models/qwen3_5/transformers_qwen3_5_35b_a3b_lora_zero3_musa.sh)，对照[原脚本](examples/models/qwen3_5/transformers.sh)。`grouped_mm` 需要包含 `histc` 同步修复（torch_musa `d185d57d` 或等效修复）的构建。124/124 步实测通过插件接入修复版算子，新入口不加载该插件。与 Megatron EP4（#44）不同。 |
 | Bone、LoRA-GA | 暂不支持。MiSS 训练记录不能作为原生 Bone 的验证；LoRA-GA 原始依赖与数据集接口不兼容。 |
 | Unsloth、LongLoRA | 暂不支持。Transformers 5.12.1 原始配方分别遇到[标签形状断言](https://github.com/wangmx17/ms-swift-musa/pull/55#issuecomment-7763845999)和[注意力接口不兼容](https://github.com/wangmx17/ms-swift-musa/pull/56#issuecomment-7763847933)。 |
 
