@@ -1,5 +1,7 @@
 # Moore Threads MUSA Support
 
+See the [MUSA training examples (Chinese)](https://github.com/wangmx17/ms-swift-musa/blob/main/MUSA_TRAINING_CASES.md) for models, device counts, launchers and tested configurations.
+
 ms-swift supports Moore Threads GPUs through [torch_musa](https://github.com/MooreThreads/torch_musa) and [torchada](https://github.com/MooreThreads/torchada). torchada redirects the `torch.cuda.*` APIs to `torch.musa`, and swift imports it automatically when both torch_musa and torchada are installed, so most training/inference scripts run on MUSA without modification.
 
 This document uses **Qwen3.5-4B** as an example to demonstrate LoRA and full-parameter fine-tuning, inference, and LoRA merging with ms-swift on MTT S5000.
