@@ -214,7 +214,10 @@ class SwiftMixin:
         use_logits_to_keep = self.args.use_logits_to_keep
         if use_logits_to_keep is None:
             base_model = self.template.get_base_model(self.model)
-            if self.model.model_meta.is_multimodal and not transformers_5:
+            # Unsloth computes loss with full-length logits, so keep the corresponding masked labels.
+            if self.args.tuner_backend == 'unsloth':
+                use_logits_to_keep = False
+            elif self.model.model_meta.is_multimodal and not transformers_5:
                 use_logits_to_keep = False
             elif 'logits_to_keep' not in inspect.signature(base_model.forward).parameters:
                 use_logits_to_keep = False
