@@ -12,6 +12,16 @@ from .utils import SwiftAdapter, SwiftConfig, SwiftOutput
 logger = get_logger()
 
 
+def _restore_householder_signs(module, inputs):
+    # Workaround for pytorch/pytorch#203496.
+    # AdamW decay moves the fixed +/-1 markers toward zero. PyTorch casts
+    # these markers to int, so preserve signs only in the forward view.
+    x, = inputs
+    view = x.clone()
+    view.diagonal(dim1=-2, dim2=-1).copy_(x.diagonal(dim1=-2, dim2=-1).sign())
+    return (view, )
+
+
 @dataclass
 class ReftConfig(SwiftConfig):
     """
@@ -118,6 +128,12 @@ class Reft(SwiftAdapter):
                 intervention_mapping[config.intervention_type](
                     embed_dim=model.config.hidden_size, low_rank_dimension=config.r, **config.args)
             }
+            intervention = intervention_config['intervention']
+            if isinstance(intervention, LoreftIntervention) and torch.nn.utils.parametrize.is_parametrized(
+                    intervention.rotate_layer, 'weight'):
+                orth = intervention.rotate_layer.parametrizations.weight[0]
+                if getattr(getattr(orth, 'orthogonal_map', None), 'name', None) == 'householder':
+                    orth.register_forward_pre_hook(_restore_householder_signs)
             representations.append(intervention_config)
 
         reft_config = pyreft.ReftConfig(representations=representations)
