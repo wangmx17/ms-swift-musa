@@ -84,12 +84,19 @@ for key in TP PP CP MICRO_BATCH_SIZE GLOBAL_BATCH_SIZE TRAIN_ITERS; do
   fi
 done
 
+path_env=''
+for key in MODEL DATASET; do
+  if [[ -n ${!key:-} ]]; then
+    printf -v path_env '%s%s=%q ' "$path_env" "$key" "${!key}"
+  fi
+done
+
 mkdir -p "$OUTPUT_DIR/logs"
 printf 'NNODES=%s MASTER_ADDR=%s MASTER_PORT=%s\n' "$NNODES" "$MASTER_ADDR" "$MASTER_PORT"
 for rank in "${!HOSTS[@]}"; do
   host=${HOSTS[$rank]}
   log=$OUTPUT_DIR/logs/${host}.log
   printf 'launch rank %s on %s -> %s\n' "$rank" "$host" "$log"
-  ssh_to "$host" "mkdir -p '$OUTPUT_DIR/logs' || exit; cd '$repo_root' || exit; NNODES=$NNODES NODE_RANK=$rank MASTER_ADDR=$MASTER_ADDR MASTER_PORT=$MASTER_PORT OUTPUT_DIR='$OUTPUT_DIR' TP=$TP PP=$PP CP=$CP MICRO_BATCH_SIZE=$MICRO_BATCH_SIZE GLOBAL_BATCH_SIZE=$GLOBAL_BATCH_SIZE TRAIN_ITERS=$TRAIN_ITERS setsid nohup bash '$TRAIN' > '$log' 2>&1 < /dev/null &"
+  ssh_to "$host" "mkdir -p '$OUTPUT_DIR/logs' || exit; cd '$repo_root' || exit; NNODES=$NNODES NODE_RANK=$rank MASTER_ADDR=$MASTER_ADDR MASTER_PORT=$MASTER_PORT OUTPUT_DIR='$OUTPUT_DIR' TP=$TP PP=$PP CP=$CP MICRO_BATCH_SIZE=$MICRO_BATCH_SIZE GLOBAL_BATCH_SIZE=$GLOBAL_BATCH_SIZE TRAIN_ITERS=$TRAIN_ITERS ${path_env}setsid nohup bash '$TRAIN' > '$log' 2>&1 < /dev/null &"
 done
 printf '已拉起。日志目录：%s/logs\n' "$OUTPUT_DIR"

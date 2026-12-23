@@ -67,7 +67,7 @@ class Qwen38ExamplesTest(unittest.TestCase):
             command.write_text('#!/usr/bin/env python3\nimport json,sys\nprint(json.dumps(sys.argv[1:]))\n')
             command.chmod(0o755)
             env = {**os.environ, 'PATH': str(root) + ':' + os.environ['PATH'], 'OUTPUT_DIR': str(root / 'output')}
-            for key in ['TP', 'PP', 'CP', 'MICRO_BATCH_SIZE', 'GLOBAL_BATCH_SIZE', 'TRAIN_ITERS']:
+            for key in ['MODEL', 'DATASET', 'TP', 'PP', 'CP', 'MICRO_BATCH_SIZE', 'GLOBAL_BATCH_SIZE', 'TRAIN_ITERS']:
                 env.pop(key, None)
             result = subprocess.check_output(['bash', str(EXAMPLES / 'mcore_qwen3_8_27b_full.sh')], env=env, text=True)
             args = json.loads(result)
@@ -75,6 +75,9 @@ class Qwen38ExamplesTest(unittest.TestCase):
             flags = dict(zip(args[1::2], args[2::2]))
             self.assertEqual(flags['--external_plugins'], str(EXAMPLES / 'qwen38_token_metrics.py'))
             expected = {
+                '--model': '/mnt_moer/models/Qwen3.8-27B',
+                '--model_type': 'qwen3_5',
+                '--template': 'qwen3_8',
                 '--tensor_model_parallel_size': '4',
                 '--pipeline_model_parallel_size': '1',
                 '--context_parallel_size': '1',
@@ -91,6 +94,37 @@ class Qwen38ExamplesTest(unittest.TestCase):
             }
             for key, value in expected.items():
                 self.assertEqual(flags[key], value)
+
+    def test_four_node_path_overrides(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            hosts = [f'node{i}' for i in range(4)]
+            hostfile = root / 'hostfile'
+            hostfile.write_text('\n'.join(hosts) + '\n')
+            # Use a fresh remote shell so local overrides cannot leak into the test.
+            ssh = root / 'ssh'
+            ssh.write_text('#!/bin/bash\nunset MODEL DATASET\nbash -c "${!#} wait"\n')
+            ssh.chmod(0o755)
+            command = root / 'megatron'
+            command.write_text('#!/usr/bin/env python3\nimport json,sys\nprint(json.dumps(sys.argv[1:]))\n')
+            command.chmod(0o755)
+            env = {
+                **os.environ,
+                'PATH': str(root) + ':' + os.environ['PATH'],
+                'HOSTFILE': str(hostfile),
+                'OUTPUT_DIR': directory,
+                'MODEL': "/models/team's renamed checkpoint",
+                'DATASET': '/data/image set/$train.jsonl',
+            }
+            launcher = EXAMPLES / 'mcore_qwen3_8_27b_4node_launch.sh'
+            subprocess.run(['bash', str(launcher)], env=env, check=True, capture_output=True, timeout=10)
+            for host in hosts:
+                args = json.loads((root / 'logs' / f'{host}.log').read_text())
+                flags = dict(zip(args[1::2], args[2::2]))
+                self.assertEqual(flags['--model'], env['MODEL'])
+                self.assertEqual(flags['--dataset'], env['DATASET'])
+                self.assertEqual(flags['--model_type'], 'qwen3_5')
+                self.assertEqual(flags['--template'], 'qwen3_8')
 
     def test_stop_does_not_signal_another_output_directory(self):
         with tempfile.TemporaryDirectory() as directory:
