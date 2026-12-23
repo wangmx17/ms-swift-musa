@@ -17,7 +17,9 @@ All fields, conversations and `<image>` markers are preserved. Only `image` is r
 
 ## Run training
 
-Replace the four placeholder hosts in `examples/models/qwen3_8/hostfile` with actual SSH hosts; the first host is the master. Defaults are eight GPUs per node, SSH user root and port 62216. Adjust model/data defaults in the training script for your deployment. Paths must be shared consistently across nodes.
+Replace the four placeholder hosts in `examples/models/qwen3_8/hostfile` with actual SSH hosts; the first host is the master. Defaults are eight GPUs per node, SSH user root and port 62216. To override the paths, set `MODEL` and `DATASET` on the launching node. The launcher forwards these values to all nodes, which must share the same paths.
+
+Qwen3.8-27B uses the `qwen3_5` architecture. The script sets `--model_type qwen3_5 --template qwen3_8` so a renamed checkpoint directory still uses the Qwen3.8 chat template.
 
 ```bash
 bash examples/models/qwen3_8/mcore_qwen3_8_27b_4node_launch.sh
@@ -25,7 +27,7 @@ bash examples/models/qwen3_8/mcore_qwen3_8_27b_4node_launch.sh
 
 Defaults: TP4, PP1, CP1, SP enabled, micro batch 8, GBS64, BF16, 1000 steps and a maximum sequence length of 8192. Full/uniform recomputation uses one layer per group. RoPE fusion and manual GC every 100 steps are enabled. Learning rate is 1e-5 with cosine decay, minimum 1e-6 and a 0.05 warmup fraction. The vision tower and aligner are frozen during SFT; not every multimodal parameter is trained. The test plan's `FORCE_BALANCE=0` has no implementation in the validated environment and is not an effective training switch.
 
-The launcher accepts `HOSTFILE`, `SSH_PORT`, `MASTER_ADDR`, `MASTER_PORT`, `OUTPUT_DIR`, `TP`, `PP`, `CP`, `MICRO_BATCH_SIZE`, `GLOBAL_BATCH_SIZE` and `TRAIN_ITERS` environment variables. Per-node stdout goes to `OUTPUT_DIR/logs`; the framework saves `args.json`, `logging.jsonl`, weights and `images/train_loss.png` in its versioned output directory.
+The launcher accepts `MODEL`, `DATASET`, `HOSTFILE`, `SSH_PORT`, `MASTER_ADDR`, `MASTER_PORT`, `OUTPUT_DIR`, `TP`, `PP`, `CP`, `MICRO_BATCH_SIZE`, `GLOBAL_BATCH_SIZE` and `TRAIN_ITERS` environment variables. Per-node stdout goes to `OUTPUT_DIR/logs`; the framework saves `args.json`, `logging.jsonl`, weights and `images/train_loss.png` in its versioned output directory.
 
 ```bash
 bash examples/models/qwen3_8/mcore_qwen3_8_27b_4node_launch.sh stop

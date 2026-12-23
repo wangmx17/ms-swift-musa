@@ -36,6 +36,8 @@ mkdir -p "$OUTPUT_DIR"
 megatron sft \
     --external_plugins "${REPO_ROOT}/examples/models/qwen3_8/qwen38_token_metrics.py" \
     --model "$MODEL" \
+    --model_type qwen3_5 \
+    --template qwen3_8 \
     --dataset "$DATASET" \
     --tuner_type full \
     --bridge_backend mcore-bridge \
